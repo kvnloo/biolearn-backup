@@ -162,6 +162,57 @@ def test_deconvolution_proportions_are_not_negative():
     assert np.allclose(proportions.sum(axis=1), 1)
 
 
+def test_beta_to_m_values_clips_boundaries_and_preserves_nans():
+    df = pd.DataFrame(
+        {"s1": [0.0, 0.2, 0.5, 0.8, 1.0, np.nan]},
+        index=["c0", "c1", "c2", "c3", "c4", "c5"],
+    )
+    original = df.copy()
+    m_vals = model.beta_to_m_values(df)
+
+    assert df.equals(original)
+    assert np.isfinite(m_vals.loc["c0", "s1"])
+    assert np.isfinite(m_vals.loc["c4", "s1"])
+    assert isclose(
+        m_vals.loc["c0", "s1"], -m_vals.loc["c4", "s1"], rel_tol=1e-9
+    )
+    assert isclose(m_vals.loc["c1", "s1"], -2.0, abs_tol=1e-12)
+    assert isclose(m_vals.loc["c2", "s1"], 0.0, abs_tol=1e-12)
+    assert isclose(m_vals.loc["c3", "s1"], 2.0, abs_tol=1e-12)
+    assert pd.isna(m_vals.loc["c5", "s1"])
+
+
+def test_depression_barbu_uses_m_values_without_intercept():
+    entry = model.model_definitions["DepressionBarbu"]
+    barbu = model.LinearMethylationModel.from_definition(entry)
+    assert "intercept" not in barbu.coefficients.index
+
+    cpgs = list(barbu.coefficients.index)
+    weights = barbu.coefficients["CoefficientTraining"]
+    betas_varied = np.linspace(0.05, 0.95, len(cpgs))
+    betas_boundary = np.where(np.arange(len(cpgs)) % 2 == 0, 0.0, 1.0)
+    dnam = pd.DataFrame(
+        {
+            "mid": np.full(len(cpgs), 0.5),
+            "varied": betas_varied,
+            "boundary": betas_boundary,
+        },
+        index=cpgs,
+    )
+    original = dnam.copy()
+    preds = barbu.predict(GeoData(pd.DataFrame(index=dnam.columns), dnam=dnam))
+
+    assert dnam.equals(original)
+    assert isclose(preds.loc["mid", "Predicted"], 0.0, abs_tol=1e-12)
+    expected_varied = float(
+        (weights * np.log2(betas_varied / (1.0 - betas_varied))).sum()
+    )
+    assert isclose(
+        preds.loc["varied", "Predicted"], expected_varied, abs_tol=1e-10
+    )
+    assert np.isfinite(preds.loc["boundary", "Predicted"])
+
+
 # Run the test
 if __name__ == "__main__":
     pytest.main([__file__])

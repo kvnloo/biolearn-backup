@@ -36,6 +36,12 @@ def anti_trafo(x, adult_age=20):
     return y
 
 
+def beta_to_m_values(df, eps=1e-6):
+    """Convert DNA methylation beta values to M-values: log2(beta / (1 - beta))."""
+    clipped = df.clip(lower=eps, upper=1.0 - eps)
+    return np.log2(clipped / (1.0 - clipped))
+
+
 def preprocess_pasta(df):
     df = df.loc[~df.index.duplicated(keep="first")]  # keep first duplicate
     genes = pd.read_csv(get_data_file("Pasta.csv"), index_col=0).index
@@ -918,10 +924,11 @@ model_definitions = {
         "species": "Human",
         "tissue": "Blood",
         "source": "https://doi.org/10.1038/s41380-020-0808-3",
-        "output": "Depression Risk",
+        "output": "Depression Risk (Relative Score)",
         "model": {
             "type": "LinearMethylationModel",
             "file": "DepressionBarbu.csv",
+            "preprocess": beta_to_m_values,
         },
     },
     "Weidner": {
